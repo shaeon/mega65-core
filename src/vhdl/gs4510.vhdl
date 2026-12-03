@@ -421,6 +421,11 @@ architecture Behavioural of gs4510 is
   signal audio_dma_top_addr : u15_0to3 := (others => to_unsigned(0,16));
   signal audio_dma_volume : u7_0to3 := (others => to_unsigned(0,8));
   signal audio_dma_pan_volume : u7_0to3 := (others => to_unsigned(0,8));
+  -- Registered copies for the multipliers: the volume registers are written by
+  -- the CPU's register decode, and feeding them straight into the DSP blocks
+  -- made that one of the slowest CPU paths. One clock later is inaudible.
+  signal audio_dma_volume_q : u7_0to3 := (others => to_unsigned(0,8));
+  signal audio_dma_pan_volume_q : u7_0to3 := (others => to_unsigned(0,8));
   signal audio_dma_enables : std_logic_vector(0 to 3) := (others => '0');
   signal audio_dma_repeat : std_logic_vector(0 to 3) := (others => '0');
   signal audio_dma_stop : std_logic_vector(0 to 3) := (others => '0');
@@ -4217,9 +4222,11 @@ begin
 
       -- We also have four more little multipliers for the audio DMA stuff
       for i in 0 to 3 loop
+        audio_dma_volume_q(i) <= audio_dma_volume(i);
+        audio_dma_pan_volume_q(i) <= audio_dma_pan_volume(i);
         if audio_dma_enables(i)='1' then
-          audio_dma_multed(i) <= multiply_by_volume_coefficient(audio_dma_current_value(i), audio_dma_volume(i));
-          audio_dma_pan_multed(i) <= multiply_by_volume_coefficient(audio_dma_current_value(i), audio_dma_pan_volume(i));
+          audio_dma_multed(i) <= multiply_by_volume_coefficient(audio_dma_current_value(i), audio_dma_volume_q(i));
+          audio_dma_pan_multed(i) <= multiply_by_volume_coefficient(audio_dma_current_value(i), audio_dma_pan_volume_q(i));
 
         else
           audio_dma_multed(i) <= (others => '0');
