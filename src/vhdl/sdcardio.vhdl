@@ -219,6 +219,11 @@ entity sdcardio is
     -- mounted, drive 0 reads and writes ext_disk0_sector + (sector offset)
     -- on the SD card bus, whatever image hyppo had mounted. Unmounting it
     -- leaves drive 0 empty.
+    -- Once software has run, hyppo attaching an image to drive 0 or
+    -- detaching it (a program asking for another disk or for an empty
+    -- drive, e.g. the Intro Disk #4 launcher) takes drive 0 over until the
+    -- next reset or the next mount of an external image. Hyppo's own attach
+    -- while booting (MEGA65.D81) does not.
     ----------------------------------------------------------------------
     ext_disk0_mounted : in std_logic := '0';
     ext_disk0_sector : in unsigned(31 downto 0) := (others => '0');
@@ -415,6 +420,8 @@ architecture behavioural of sdcardio is
   signal f011_over_index : std_logic := '0';
   signal f011_disk_changed : std_logic := '0';
   signal ext_disk0_mounted_last : std_logic := '0';
+  signal ext_disk0_released : std_logic := '0';
+  signal ext_disk0_user_ran : std_logic := '0';
 
   signal f011_rsector_found : std_logic := '0';
   signal f011_wsector_found : std_logic := '0';
@@ -1111,6 +1118,7 @@ begin  -- behavioural
            sd_buffer_offset
            ) is
     variable temp_cmd : unsigned(7 downto 0);
+    variable ext_disk0_released_v : std_logic;
     -- Sector write trigger: which readers just found the target header,
     -- and which rate the write starts at this cycle (if any).
     variable wr_v_edge, wr_d_edge, wr_h_edge : boolean;
@@ -4515,15 +4523,32 @@ begin  -- behavioural
       -- External disk image for drive 0 (see the ext_disk0_* ports). The
       -- assignments are last in the process so they win over register
       -- writes.
+      ext_disk0_released_v := ext_disk0_released;
+      if reset = '0' then
+        ext_disk0_user_ran <= '0';
+        ext_disk0_released_v := '0';
+      elsif hypervisor_mode = '0' then
+        ext_disk0_user_ran <= '1';
+      end if;
       ext_disk0_mounted_last <= ext_disk0_mounted;
       if ext_disk0_mounted /= ext_disk0_mounted_last then
         latched_disk_change_event <= '1';
-        if ext_disk0_mounted = '0' then
+        if ext_disk0_mounted = '0' and ext_disk0_released_v = '0' then
           diskimage1_enable <= '0';
           f011_disk1_present <= '0';
         end if;
+        ext_disk0_released_v := '0';
       end if;
-      if ext_disk0_mounted = '1' then
+      -- Hyppo writes $D68C-$D68F only when attaching an image to drive 0,
+      -- and clears $D68B.0 only when detaching it.
+      if ext_disk0_mounted = '1' and ext_disk0_user_ran = '1'
+        and fastio_write = '1' and sdcardio_cs = '1' and hypervisor_mode = '1'
+        and (fastio_addr(7 downto 2) = "100011"
+             or (fastio_addr(7 downto 0) = x"8B" and fastio_wdata(0) = '0')) then
+        ext_disk0_released_v := '1';
+      end if;
+      ext_disk0_released <= ext_disk0_released_v;
+      if ext_disk0_mounted = '1' and ext_disk0_released_v = '0' then
         diskimage_sector <= ext_disk0_sector;
         diskimage1_enable <= '1';
         f011_disk1_present <= '1';
