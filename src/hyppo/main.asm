@@ -2297,6 +2297,15 @@ resetmemmap:
 ;; the first boot after the core is loaded, and put back when the utility
 ;; menu is entered and the list in colour RAM is gone.
 ;; util_backed_up is in hypervisor RAM, which is only reloaded with the core.
+;;
+;; The same first boot also keeps a copy of $20000-$3FFFF, which then still
+;; holds the OpenROMs the bitstream preloads, in attic RAM at $8FA0000. On
+;; the real machine the utility menu only comes up at power on, with the
+;; OpenROMs there; here the MEGA65 ROM may have been loaded since, and the
+;; utilities (FDISK's cc65 start-up calls CHROUT through the RAM vectors)
+;; crash with the C65 mode state it leaves. util_launch_prepare puts the
+;; OpenROMs back before a utility is started, so setup_for_openrom finds
+;; them and initialises them as on the MEGA65.
 util_backed_up: !8 0
 
 util_backup:
@@ -2307,6 +2316,9 @@ util_backup:
         bcc ub_done
         ldx #<util_backup_dmalist
         lda #>util_backup_dmalist
+        jsr util_dma
+        ldx #<rom_backup_dmalist
+        lda #>rom_backup_dmalist
         jsr util_dma
         lda #1
         sta util_backed_up
@@ -2355,6 +2367,76 @@ util_backup_dmalist:
         !16 $0800
         !8 $0F
         !16 $0000
+        ;; $20000-$3FFFF <-> attic $8FA0000-$8FBFFFF, four chained
+        ;; jobs of 32KB (bank bytes: low nibble = address bits 16-19)
+rom_backup_dmalist:
+        !8 $0A,$80,$00,$81,$8F,$00
+        !8 $04
+        !16 $8000,$0000
+        !8 $02
+        !16 $0000
+        !8 $0A
+        !16 $0000
+        !8 $0A,$80,$00,$81,$8F,$00
+        !8 $04
+        !16 $8000,$8000
+        !8 $02
+        !16 $8000
+        !8 $0A
+        !16 $0000
+        !8 $0A,$80,$00,$81,$8F,$00
+        !8 $04
+        !16 $8000,$0000
+        !8 $03
+        !16 $0000
+        !8 $0B
+        !16 $0000
+        !8 $0A,$80,$00,$81,$8F,$00
+        !8 $00
+        !16 $8000,$8000
+        !8 $03
+        !16 $8000
+        !8 $0B
+        !16 $0000
+rom_restore_dmalist:
+        !8 $0A,$80,$8F,$81,$00,$00
+        !8 $04
+        !16 $8000,$0000
+        !8 $0A
+        !16 $0000
+        !8 $02
+        !16 $0000
+        !8 $0A,$80,$8F,$81,$00,$00
+        !8 $04
+        !16 $8000,$8000
+        !8 $0A
+        !16 $8000
+        !8 $02
+        !16 $0000
+        !8 $0A,$80,$8F,$81,$00,$00
+        !8 $04
+        !16 $8000,$0000
+        !8 $0B
+        !16 $0000
+        !8 $03
+        !16 $0000
+        !8 $0A,$80,$8F,$81,$00,$00
+        !8 $00
+        !16 $8000,$8000
+        !8 $0B
+        !16 $8000
+        !8 $03
+        !16 $0000
+
+util_launch_prepare:
+        lda util_backed_up
+        beq ulp_done
+        ldx #<rom_restore_dmalist
+        lda #>rom_restore_dmalist
+        jsr util_dma
+ulp_done:
+        rts
+
 util_restore_dmalist:
         !8 $0A
         !8 $80,$8F      ;; from attic $8FF0800
@@ -2846,6 +2928,9 @@ ueol1:
         lda <zptempv32+1
         adc #0
         sta utility_dmalist_srcaddr+1
+
+        ;; MiSTer: put the OpenROMs back (see util_backup)
+        jsr util_launch_prepare
 
         ;; We have to call this before initialising OpenROM
         jsr setup_for_openrom
