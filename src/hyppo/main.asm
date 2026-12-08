@@ -3002,10 +3002,16 @@ run_util_in_hypervisor_context:
         ldy #$01
         tys
 
-        jsr setup_for_openrom
+        ;; MiSTer: the flash menu and onboarding utilities are stubs that
+        ;; only resume booting, and need no KERNAL. setup_for_openrom is not
+        ;; called: the bitstream preloads the OpenROMs at $20000 here, and
+        ;; their initialisation starts the OpenROMs DOS, which on a first
+        ;; boot with an SD card without partitions (I/O board slot) hung
+        ;; with a black screen.
+        ;; jsr setup_for_openrom
         ;; XXX Work around bug in OpenROMs that erases our banner palette when we do this
         ;; by putting the palette back immediately.
-        jsr setbannerpalette
+        ;; jsr setbannerpalette
 
         ;; Actually launch the utility in the hypervisor context
         ;; (so must not use RAM > $7FFF, is immune to freezing etc)
